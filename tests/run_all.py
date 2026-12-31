@@ -2,7 +2,7 @@
 import os, subprocess, sys
 here = os.path.dirname(os.path.abspath(__file__))
 bad = []
-for name in ['test_year.py', 'test_month.py', 'test_mix.py', 'test_grow.py', 'test_book.py']:
+for name in ['test_year.py', 'test_month.py', 'test_mix.py', 'test_grow.py', 'test_book.py', 'test_fb.py']:
     print('==', name, flush=True)
     if subprocess.call([sys.executable, os.path.join(here, name)]) != 0:
         bad.append(name)

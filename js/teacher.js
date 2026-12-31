@@ -357,7 +357,8 @@
     var y = window.scrollY, tabs = [['roster', '① 명단'], ['q', '② 문항·규칙'], ['open', '③ 설문 열기'], ['result', '④ 결과·발표']].concat(hasColor() ? [['map', '⑤ 관계도'], ['book', '⑥ 모아보기'], ['backup', '⑦ 백업']] : [['book', '⑤ 모아보기'], ['backup', '⑥ 백업']]);
     if (tab === 'map' && !hasColor()) tab = 'result';
     var view = { roster: vRoster, q: vQuestions, open: vOpen, result: vResult, backup: vBackup, book: function () { return S.bookView(D, { render: render, persist: persist, liveQs: usedQs }); }, map: function () { return S.mapView(D, activeQs(), nameOf, render, prevColors()); } }[tab]();
-    var el = h('div', { class: 'wrap' }, h('div', { class: 'row noprint' }, h('img', { src: 'art/chick.svg', alt: '', style: 'width:46px' }), h('h1', { class: 'grow' }, '우리 반 설문조사'), h('a', { class: 'badge', href: 'https://www.instagram.com/bwj_class/', target: '_blank', rel: 'noopener' }, h('img', { src: 'bwj_logo.jpg', alt: '배우자교실' }))),
+    var el = h('div', { class: 'wrap' }, h('div', { class: 'row noprint' }, h('img', { src: 'art/chick.svg', alt: '', style: 'width:46px' }), h('h1', { class: 'grow' }, '우리 반 설문조사'),
+      h('button', { class: 'sm', 'data-act': 'feedback', onclick: function () { window.BWJ.openFb('우리 반 설문조사', 'v1'); } }, '💬 오류·요청·질문'), h('a', { class: 'badge', href: 'https://www.instagram.com/bwj_class/', target: '_blank', rel: 'noopener' }, h('img', { src: 'bwj_logo.jpg', alt: '배우자교실' }))),
       h('div', { class: 'modes noprint' }, [['month', '월말 설문조사', '관계도 · 칭찬 · 마음 안전'], ['year', '학년말 설문조사', '친구 추억 20문항']].map(function (m) {
         return h('button', { class: D.mode === m[0] ? 'on' : '', id: 'mode_' + m[0], 'aria-pressed': D.mode === m[0], onclick: function () { switchMode(m[0]); } }, h('b', null, m[1]), h('small', null, m[2]));
       })),
@@ -366,6 +367,7 @@
   }
   S.teacher = function (el) {
     root = el; D = migrate(S.load(KEY) || fresh()); persist(); render(); host();
+    window.BWJ.watch();   // 선생님 답장이 오면 의견 버튼에 빨간 점을 띄운다
     window.addEventListener('beforeunload', function (e) { if (D.open) { e.preventDefault(); e.returnValue = ''; } });
   };
 })(window.SV);
