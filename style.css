@@ -59,4 +59,8 @@ input+input,input+button{margin-top:8px}.row>input+input,.row>input+button{margi
 .cbtn{border:2px solid var(--c);color:var(--c);font-size:13px;padding:2px 8px;min-height:36px;font-weight:700}.cbtn.sel{background:var(--c);color:#fff}
 .alert{border:2px solid var(--warn)}
 .map{width:100%;height:auto;max-width:680px;display:block;margin:0 auto}.map .node{cursor:pointer}.map text{font:15px Dodum,"Malgun Gothic",sans-serif;fill:var(--ink)}
+details>summary{cursor:pointer;font-weight:700}
+.scroll{overflow-x:auto}table{border-collapse:collapse;font-size:14px;width:100%}th,td{border-bottom:1px solid var(--line);padding:5px 8px;text-align:center}th:first-child{text-align:left;position:sticky;left:0;background:var(--card);min-width:110px}td,tr:first-child th{min-width:56px}
+.same{margin-left:8px;background:var(--soft);font-size:12px}.memo div{white-space:pre-wrap}
+body.pins .counsel{z-index:60}
 .ck.on{background:var(--c);border-color:var(--c)}
