@@ -8,11 +8,11 @@
   function freshSet(mode) {
     var m = mode === 'month';
     return { title: m ? '우리 반 설문조사 (월말)' : '우리 반 설문조사', room: S.rand(12), sid: S.rand(6), open: false, questions: m ? S.monthQuestions() : S.baseQuestions(),
-      rules: { noSelf: true, maxSame: 3, perQ: 1, praisePer: 3, minReason: 10, usePin: false }, responses: {}, reveal: {}, history: [] };
+      rules: { noSelf: true, maxSame: 3, perQ: 1, praisePer: 3, minReason: 10, usePin: false, grow: true }, responses: {}, reveal: {}, history: [] };
   }
   function fresh() { return Object.assign({ mode: 'year', other: {}, grade: '', relay: true, keys: null, roster: [] }, freshSet('year')); }
   /* 예전 저장 자료: 월말은 perQ가 칭찬 인원이었으므로 praisePer로 옮긴다 */
-  function migRules(r, month) { if (r && r.praisePer == null) { r.praisePer = month ? r.perQ : 3; if (month) r.perQ = 1; } }
+  function migRules(r, month) { if (r && r.grow == null) r.grow = true; if (r && r.praisePer == null) { r.praisePer = month ? r.perQ : 3; if (month) r.perQ = 1; } }
   function migrate(x) {
     x.mode = x.mode || 'year'; x.other = x.other || {}; x.history = x.history || [];
     migRules(x.rules, x.mode === 'month'); if (x.other.month) migRules(x.other.month.rules, true); if (x.other.year) migRules(x.other.year.rules, false);
@@ -165,7 +165,7 @@
       return h('label', { class: 'row' }, h('span', { class: 'grow' }, label), h('input', { type: 'number', class: 'short', id: 'r_' + key, min: min, max: max, value: r[key], disabled: locked,
         onchange: function (e) { set(function () { r[key] = Math.min(max, Math.max(min, parseInt(e.target.value, 10) || 0)); }); } }));
     }
-    function flag(label, key) { return h('label', { class: 'row' }, h('input', { type: 'checkbox', id: 'r_' + key, checked: r[key], disabled: locked, onchange: function (e) { set(function () { r[key] = e.target.checked; }); } }), label); }
+    function flag(label, key, free) { return h('label', { class: 'row' }, h('input', { type: 'checkbox', id: 'r_' + key, checked: r[key], disabled: locked && !free, onchange: function (e) { set(function () { r[key] = e.target.checked; }); } }), label); }
     var max = S.maxSame(r, activeQs(), D.roster.length);
     var missing = order().filter(function (g) { return g < 6 && !D.questions.some(function (q) { return S.group(q) === g; }); });
     function row(q) {
@@ -197,7 +197,8 @@
       h('div', { class: 'card' }, h('h2', null, '선택 규칙'), flag('자기 자신은 고를 수 없음', 'noSelf'),
         num('같은 친구를 고를 수 있는 횟수 (0 = 제한 없음)', 'maxSame', 0, 30), num('한 문항에서 고를 수 있는 인원', 'perQ', 1, 5), D.questions.some(function (q) { return S.group(q) === 3; }) && num('칭찬 문항에서 고를 수 있는 인원', 'praisePer', 1, 5), num('이유 최소 글자 수 (0 = 안 써도 됨)', 'minReason', 0, 50),
         max > r.maxSame && D.roster.length > 0 && h('p', { class: 'sub' }, '친구 수에 비해 문항이 많아 실제로는 ' + max + '번까지 허용됩니다.'),
-        flag('개인 확인번호 4자리도 입력하게 하기 (대신 제출 막기)', 'usePin'))];
+        flag('개인 확인번호 4자리도 입력하게 하기 (대신 제출 막기)', 'usePin'),
+        flag('동물 친구가 자라며 진행도 보여 주기', 'grow', true))];
   }
 
   /* ── 3. 설문 열기 ── */

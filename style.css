@@ -28,7 +28,11 @@ textarea{min-height:90px;resize:vertical}
 .names button{padding:10px 4px;background:#fff6ea}.names button:nth-child(4n+2){background:#eef8ea}.names button:nth-child(4n+3){background:#eaf4fd}.names button:nth-child(4n){background:#fdeef2}
 .names button.on{background:var(--main)}
 .hero{text-align:center}.hero img{width:min(100%,380px);height:auto}.hero h1{margin:4px 0}
-.qhead{display:flex;gap:12px;align-items:center;margin:12px 0 4px}.qhead img{width:clamp(56px,16vw,76px);flex:none}.qhead h2{margin:0;background:var(--soft);border-radius:18px;padding:12px 16px;flex:1}
+.qhead{display:flex;gap:12px;align-items:center;margin:12px 0 4px}.qhead>img{width:clamp(56px,16vw,76px);flex:none}
+.pet{display:flex;flex-direction:column;align-items:center;flex:none;width:clamp(64px,19vw,88px);text-align:center;line-height:1.3}.pet img{width:100%;height:auto}.pet b{font-size:12px;background:var(--soft);border-radius:9px;padding:0 8px}.pet small{font-size:11px}
+.pet.up img{animation:petup .7s ease-out}@keyframes petup{35%{transform:translateY(-8px) scale(1.15)}65%{transform:scale(.97)}}
+.pet.big{width:auto;margin:auto}.hero .pet.big img{width:160px}.pet.big b,.pet.big small{font-size:15px}
+@media (prefers-reduced-motion:reduce){.pet.up img{animation:none}}.qhead h2{margin:0;background:var(--soft);border-radius:18px;padding:12px 16px;flex:1}
 input+input,input+button{margin-top:8px}.row>input+input,.row>input+button{margin-top:0}
 .chips{display:flex;gap:6px;flex-wrap:wrap}.chip{border:1px solid var(--line);border-radius:99px;padding:2px 10px;font-size:14px}.chip.ok{background:#e4f5ec;border-color:#b7e0ca}
 .ans{border-top:1px solid var(--line);padding:8px 0}

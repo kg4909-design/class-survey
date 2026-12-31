@@ -1,7 +1,10 @@
 /* 학생 화면: 번호·이름 입력 → 한 문항씩 → 보내기. 실패하면 암호화해 보관하고 다시 보낸다 */
 (function (S) {
   'use strict';
-  var h = S.h, root, room, relay, DK, PK, draft = null, info = null, busy = false, seq = 0;
+  var h = S.h, root, room, relay, DK, PK, draft = null, info = null, busy = false, seq = 0, shownLv = 0;
+  var PETS = ['bear', 'rabbit', 'cat', 'chick'], CHEER = ['반가워!', '좋아, 잘하고 있어!', '절반 왔어!', '조금만 더!', '끝까지 해냈어!'];
+  /* 자라는 친구: 번호마다 한 마리로 고정하고, 지나온 비율에 따라 1~4단계(다 보내면 5단계) */
+  function petSrc(no, lv) { return 'art/' + PETS[no % 4] + lv + '.svg'; }
 
   /* 선생님 PC에 한 번 묻고 답을 받는다(연결 → 전송 → 응답 → 끊기) */
   function ask(msg) {
@@ -57,7 +60,9 @@
         draft = { me: { no: n, name: name.value.trim(), pin: pin.value }, bundle: r.bundle, answers: same ? saved.answers : {}, step: same ? Math.min(saved.step, r.bundle.questions.length - 1) : 0 };
       } else if (r.net && mine) draft = saved;
       else { out.textContent = r.net ? NET : r.err; return; }
-      keep(); question('');
+      keep(); shownLv = 0;
+      for (var lv = 1; lv <= 5; lv++) new Image().src = petSrc(n, lv);   // 중간에 연결이 끊겨도 그림이 나오게 미리 받는다
+      question('');
     }
     page(
       wait.length ? h('div', { class: 'card' }, h('h2', { class: 'warn' }, '아직 보내지 못한 답이 ' + wait.length + '개 있어요'),
@@ -113,13 +118,23 @@
       keep(); var y = window.scrollY; question(''); window.scrollTo(0, y);
     } }, '해당하는 친구 없음');
     var last = i === b.questions.length - 1;
+    /* 이전으로 돌아가도 단계는 내려가지 않는다. 민감한 문항에서는 움직이지 않고 조용히 바꾼다 */
+    var face;
+    if (b.rules.grow !== false) {
+      draft.top = Math.max(draft.top || 0, i);
+      var lv = Math.min(4, 1 + Math.floor(draft.top / b.questions.length * 4));
+      var up = shownLv > 0 && lv > shownLv && ['color', 'guess', 'rel', 'safe'].indexOf(q.type) < 0;
+      if (i === 0 || (shownLv > 0 && lv > shownLv)) draft.cheer = i;   // 한마디는 처음과 단계가 오른 문항에서만
+      shownLv = lv; keep();
+      face = h('div', { class: 'pet' + (up ? ' up' : ''), id: 'pet' }, h('img', { src: petSrc(draft.me.no, lv), alt: '' }), h('b', null, 'Lv.' + lv), draft.cheer === i && h('small', null, CHEER[lv - 1]));
+    } else face = h('img', { src: 'art/' + PETS[i % 4] + '.svg', alt: '' });
     /* 지금 문항까지만 검사한다 */
     function problem() { return S.check({ rules: Object.assign({}, b.rules, { maxSame: max }), roster: b.roster, questions: b.questions.slice(0, i + 1) }, draft.me.no, draft.answers); }
     page(h('div', { class: 'card' },
       h('div', { class: 'row' }, h('span', { class: 'grow sub' }, draft.me.no + '번 ' + draft.me.name), h('span', { class: 'sub' }, (i + 1) + ' / ' + b.questions.length),
         h('button', { class: 'sm', onclick: function () { draft = null; start('쓰던 답은 남아 있어요. 같은 번호와 이름으로 이어 쓸 수 있어요.'); } }, '잠깐 가리기')),
       h('div', { class: 'bar' }, h('i', { style: 'width:' + (i + 1) / b.questions.length * 100 + '%' })),
-      h('div', { class: 'qhead' }, h('img', { src: 'art/' + ['bear', 'rabbit', 'cat', 'chick'][i % 4] + '.svg', alt: '' }), h('h2', null, q.text)),
+      h('div', { class: 'qhead' }, face, h('h2', null, q.text)),
       grid && h('p', { class: 'sub' }, '친구를 눌러 고르세요' + (limit > 1 ? ' (최대 ' + limit + '명)' : '') + (q.type === 'pick' && max ? '. 같은 친구는 ' + max + '번까지' : '') + '.' + (q.type === 'rel' ? ' 선생님만 봐요.' : '')),
       extra && q.type !== 'safe' ? extra : null, grid, q.type === 'safe' ? extra : null, noneBtn, text, out,
       h('div', { class: 'row' }, h('button', { disabled: i === 0, onclick: function () { draft.step--; keep(); question(''); } }, '이전'), h('span', { style: 'flex:1' }),
@@ -138,8 +153,9 @@
     if (!S.save(PK, pending().concat([{ subId: subId, no: draft.me.no, name: draft.me.name, box: box }]))) return question('이 태블릿에 저장하지 못했어요. 선생님께 알려 주세요.');
     var r = await ask({ t: 'submit', box: box });
     if (r.ok) {
+      var done = draft.bundle.rules.grow !== false ? h('div', { class: 'pet big up', id: 'pet' }, h('img', { src: petSrc(draft.me.no, 5), alt: '' }), h('b', null, 'Lv.5'), h('small', null, CHEER[4])) : h('img', { src: 'art/friends.svg', alt: '' });
       S.save(PK, pending().filter(function (x) { return x.subId !== subId; })); S.drop(DK); draft = null;
-      return page(h('div', { class: 'card hero', id: 'done' }, h('img', { src: 'art/friends.svg', alt: '' }), h('h1', { class: 'ok' }, '✔ 보냈어요!'), h('p', null, '수고했어요. 태블릿을 선생님 안내대로 정리해 주세요.'), h('button', { onclick: function () { start(''); } }, '다른 친구 시작하기')));
+      return page(h('div', { class: 'card hero', id: 'done' }, done, h('h1', { class: 'ok' }, '✔ 보냈어요!'), h('p', null, '수고했어요. 태블릿을 선생님 안내대로 정리해 주세요.'), h('button', { onclick: function () { start(''); } }, '다른 친구 시작하기')));
     }
     if (!r.net) {   // 규칙에 맞지 않아 거절된 경우: 보관함에서 빼고 고칠 수 있게
       S.save(PK, pending().filter(function (x) { return x.subId !== subId; }));
