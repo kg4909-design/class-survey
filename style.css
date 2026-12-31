@@ -46,3 +46,13 @@ input+input,input+button{margin-top:8px}.row>input+input,.row>input+button{margi
 .printonly{display:none}
 .card>input,.card>select{margin-top:8px}.card>input+button,.card>select+button{margin-top:10px}
 @media print{body{background:#fff}body::after,.hero img,.qhead img{display:none}.noprint,#intro{display:none!important}.card{border:0;border-top:1px solid #999;border-radius:0;break-inside:avoid}.printonly{display:block}body.pins .wrap{display:none}body.pins #present{position:static}}
+
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0}
+.modes button{padding:12px 8px;border-width:2px;line-height:1.35}.modes b{display:block;font-family:Jua,"Malgun Gothic",sans-serif;font-weight:400;font-size:20px}.modes small{font-size:12px;opacity:.85}
+.grp{margin-top:8px}.grp h3{margin:8px 0}
+.legend{list-style:none;padding:0;margin:6px 0 10px;font-size:14px}
+.crow{display:flex;gap:4px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--line);padding:7px 0}.crow .t{flex:1;min-width:88px}
+.cbtn{border:2px solid var(--c);color:var(--c);font-size:13px;padding:2px 8px;min-height:36px;font-weight:700}.cbtn.sel{background:var(--c);color:#fff}
+.alert{border:2px solid var(--warn)}
+.map{width:100%;height:auto;max-width:680px;display:block;margin:0 auto}.map .node{cursor:pointer}.map text{font:15px Dodum,"Malgun Gothic",sans-serif;fill:var(--ink)}
+.ck.on{background:var(--c);border-color:var(--c)}

@@ -71,22 +71,43 @@
   function keep() { if (!S.save(DK, draft)) alert('이 태블릿에는 임시 저장을 할 수 없어요. 화면을 닫지 말고 끝까지 써 주세요.'); }
 
   function question(note) {
-    var b = draft.bundle, i = draft.step, q = b.questions[i], a = draft.answers[q.id] || (draft.answers[q.id] = q.type === 'pick' ? { picks: [], reason: '' } : { text: '' });
+    var b = draft.bundle, i = draft.step, q = b.questions[i], a = draft.answers[q.id] || (draft.answers[q.id] = q.type === 'pick' || q.type === 'rel' ? { picks: [], reason: '' } : q.type === 'color' ? { colors: {} } : q.type === 'guess' ? { n: {} } : { text: '' });
+    var chooses = q.type === 'pick' || q.type === 'rel';
+    var pool = q.type === 'rel' ? S.pool(b, draft.me.no, draft.answers, q) : b.roster.filter(function (s) { return !(b.rules.noSelf && s.no === draft.me.no); });
+    var limit = q.type === 'rel' ? (q.from === 'r' ? pool.length : 2) : b.rules.perQ;
+    if (q.type === 'rel') a.picks = a.picks.filter(function (p) { return pool.some(function (s) { return s.no === p; }); });   // 색을 바꾸면 고른 친구도 맞춘다
     var max = S.maxSame(b.rules, b.questions, b.roster.length), used = {};
-    b.questions.forEach(function (o) { if (o.id !== q.id) ((draft.answers[o.id] || {}).picks || []).forEach(function (p) { used[p] = (used[p] || 0) + 1; }); });
+    b.questions.forEach(function (o) { if (o.id !== q.id && o.type === 'pick') ((draft.answers[o.id] || {}).picks || []).forEach(function (p) { used[p] = (used[p] || 0) + 1; }); });
     var out = h('p', { class: 'warn', id: 'msg' }, note || '');
-    var grid = q.type === 'pick' && h('div', { class: 'names' }, b.roster.filter(function (s) { return !(b.rules.noSelf && s.no === draft.me.no); }).map(function (s) {
-      var on = a.picks.indexOf(s.no) >= 0, full = !on && max && (used[s.no] || 0) >= max;
+    var grid = chooses && pool.length > 0 && h('div', { class: 'names' }, pool.map(function (s) {
+      var on = a.picks.indexOf(s.no) >= 0, full = q.type === 'pick' && !on && max && (used[s.no] || 0) >= max;
       return h('button', { class: on ? 'on' : '', disabled: full, 'data-no': s.no, 'aria-pressed': on, onclick: function () {
         if (on) a.picks.splice(a.picks.indexOf(s.no), 1);
-        else if (b.rules.perQ === 1) a.picks = [s.no];
-        else if (a.picks.length < b.rules.perQ) a.picks.push(s.no);
-        else { out.textContent = b.rules.perQ + '명까지 고를 수 있어요.'; return; }
+        else if (limit === 1) a.picks = [s.no];
+        else if (a.picks.length < limit) a.picks.push(s.no);
+        else { out.textContent = limit + '명까지 고를 수 있어요.'; return; }
         keep(); var y = window.scrollY; question(''); window.scrollTo(0, y);
       } }, s.no + ' ' + s.name);
     }));
-    var text = h('textarea', { id: 'text', maxlength: 300, placeholder: q.type === 'pick' ? '고른 까닭을 적어 주세요' + (b.rules.minReason ? ' (' + b.rules.minReason + '자 이상)' : '') : '여기에 적어 주세요', oninput: function (e) { a[q.type === 'pick' ? 'reason' : 'text'] = e.target.value; keep(); } });
-    text.value = q.type === 'pick' ? a.reason : a.text;
+    var text = null;
+    if (!(q.type === 'color' || q.type === 'guess' || (q.type === 'rel' && !pool.length))) {
+      var field = chooses ? 'reason' : 'text';
+      text = h('textarea', { id: 'text', maxlength: 300, placeholder: chooses ? '고른 까닭을 적어 주세요' + (b.rules.minReason ? ' (' + b.rules.minReason + '자 이상)' : '') : '여기에 적어 주세요', oninput: function (e) { a[field] = e.target.value; keep(); } });
+      text.value = a[field] || '';
+    }
+    var extra = null;
+    if (q.type === 'safe') extra = h('div', null, h('p', { class: 'sub' }, '선생님만 봐요. 발표하지 않아요.'), h('button', { class: 'sm', id: 'nothing', onclick: function () { a.text = '없어요'; text.value = a.text; keep(); } }, '없어요'));
+    if (q.type === 'color') extra = h('div', null, h('p', { class: 'sub' }, '선생님만 봐요. 발표하지 않아요.'),
+      h('ul', { class: 'legend' }, S.COLORS.map(function (c) { return h('li', null, h('b', { style: 'color:' + c[3] }, '● ' + c[1]), ' ' + c[2]); })),
+      pool.map(function (s) {
+        return h('div', { class: 'crow', 'data-no': s.no }, h('span', { class: 't' }, s.no + ' ' + s.name), S.COLORS.map(function (c) {
+          var on = a.colors[s.no] === c[0];
+          return h('button', { class: 'cbtn' + (on ? ' sel' : ''), style: '--c:' + c[3], 'data-c': c[0], 'aria-pressed': on, onclick: function () { a.colors[s.no] = c[0]; keep(); var y = window.scrollY; question(''); window.scrollTo(0, y); } }, c[1]);
+        }));
+      }));
+    if (q.type === 'guess') extra = h('div', null, h('p', { class: 'sub' }, '네 색을 더해 ' + pool.length + '명이 되게 적어 주세요.'),
+      S.COLORS.map(function (c) { return h('label', { class: 'row' }, h('b', { class: 'grow', style: 'color:' + c[3] }, '● ' + c[1]), h('input', { type: 'number', class: 'short', 'data-c': c[0], inputmode: 'numeric', min: 0, max: pool.length, value: a.n[c[0]] == null ? '' : a.n[c[0]], oninput: function (e) { a.n[c[0]] = e.target.value === '' ? 0 : Number(e.target.value); keep(); } })); }));
+    if (q.type === 'rel' && !pool.length) extra = h('p', { class: 'ok' }, '해당하는 친구가 없어요. "다음"을 눌러 주세요.');
     var last = i === b.questions.length - 1;
     /* 지금 문항까지만 검사한다 */
     function problem() { return S.check({ rules: Object.assign({}, b.rules, { maxSame: max }), roster: b.roster, questions: b.questions.slice(0, i + 1) }, draft.me.no, draft.answers); }
@@ -95,8 +116,8 @@
         h('button', { class: 'sm', onclick: function () { draft = null; start('쓰던 답은 남아 있어요. 같은 번호와 이름으로 이어 쓸 수 있어요.'); } }, '잠깐 가리기')),
       h('div', { class: 'bar' }, h('i', { style: 'width:' + (i + 1) / b.questions.length * 100 + '%' })),
       h('div', { class: 'qhead' }, h('img', { src: 'art/' + ['bear', 'rabbit', 'cat', 'chick'][i % 4] + '.svg', alt: '' }), h('h2', null, q.text)),
-      grid && h('p', { class: 'sub' }, '친구를 눌러 고르세요' + (b.rules.perQ > 1 ? ' (최대 ' + b.rules.perQ + '명)' : '') + (max ? '. 같은 친구는 ' + max + '번까지' : '') + '.'),
-      grid, text, out,
+      grid && h('p', { class: 'sub' }, '친구를 눌러 고르세요' + (limit > 1 ? ' (최대 ' + limit + '명)' : '') + (q.type === 'pick' && max ? '. 같은 친구는 ' + max + '번까지' : '') + '.' + (q.type === 'rel' ? ' 선생님만 봐요.' : '')),
+      extra && q.type !== 'safe' ? extra : null, grid, q.type === 'safe' ? extra : null, text, out,
       h('div', { class: 'row' }, h('button', { disabled: i === 0, onclick: function () { draft.step--; keep(); question(''); } }, '이전'), h('span', { style: 'flex:1' }),
         h('button', { class: 'pri', id: 'next', onclick: function () {
           var e = problem(); if (e) { out.textContent = e; return; }

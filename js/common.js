@@ -65,6 +65,33 @@
     '급식을 가장 맛있게 먹을 것 같은 사람은?', '우리 반에서 가장 고마운 사람은?'];
   S.baseQuestions = function () { return BASE.map(function (t, i) { return { id: 'b' + (i + 1), text: t, type: i === 11 ? 'write' : 'pick', on: true }; }); };
 
+  /* ── 월말용: 다섯 묶음 ── */
+  S.COLORS = [['b', '파랑', '친하고 잘 맞는, 짝이나 같은 모둠이 되고 싶은 친구', '#2f6fd0'],
+    ['g', '초록', '자주 놀진 않지만 같이 놀자고 하면 놀 수 있는 친구', '#2f8f55'],
+    ['y', '노랑', '교류가 별로 없어 잘 모르는 친구', '#d99a00'],
+    ['r', '빨강', '같이 놀고 싶지 않거나 사이가 불편한 친구', '#d0432f']];
+  S.GROUPS = ['관계 색칠', '관계 질문', '칭찬', '마음 안전 (교사만 보기)', '한 달 돌아보기', '선생님이 추가한 문항'];
+  S.PRIVATE = { color: 1, rel: 1, guess: 1, safe: 1 };   // 발표 화면에 올릴 수 없는 종류
+  var MONTH = [
+    [1, 'color', '친구마다 색을 하나씩 골라 주세요.'],
+    [2, 'rel', '파랑 친구 중 2명(1명뿐이면 1명)을 고르고, 친하게 지내는 까닭을 적어 주세요.', { from: 'b' }],
+    [2, 'rel', '파랑 말고 더 친해지고 싶은 친구 2명과 까닭을 적어 주세요.', { from: 'nb' }],
+    [2, 'rel', '빨강을 고른 친구와 불편한 까닭을 적어 주세요.', { from: 'r' }],
+    [2, 'guess', '친구들이 나를 어떤 색으로 칠했을까요? 색마다 몇 명일지 적어 보세요.'],
+    [3, 'pick', '이번 달에 칭찬하고 싶은 친구는?'], [3, 'pick', '이번 달에 고마웠던 친구는?'],
+    [3, 'pick', '예의와 질서를 본받고 싶은 친구는?'], [3, 'pick', '이번 달에 많이 발전한 친구는?'], [3, 'pick', '나에게 웃음을 준 친구는?'],
+    [4, 'safe', '도움이 필요해 보이는 친구가 있나요? (내가 보거나 겪은 것만)'], [4, 'safe', '나를 힘들게 하는 친구나 행동이 있나요?'],
+    [4, 'safe', '내 말이나 행동이 누군가에게 피해를 준 적이 있나요?'], [4, 'safe', '누가 다른 사람에게 피해를 주는 것을 보았나요?'],
+    [5, 'write', '이번 달 우리 반을 위해 어떤 배려를 했나요?'], [5, 'write', '나의 배려로 우리 반은 어떤 점이 좋아졌을까요?'],
+    [5, 'write', '이번 달 스스로 칭찬할 점은?'], [5, 'write', '아쉬웠던 점과 다음 달 다짐은?'],
+    [5, 'write', '이번 달의 나와 다음 달의 나에게 편지를 써 주세요. (세 줄 이상)', { lines: 3 }]];
+  S.monthQuestions = function () { return MONTH.map(function (m, i) { return Object.assign({ id: 'm' + i, group: m[0], type: m[1], text: m[2], on: true }, m[3] || {}); }); };
+  /* 관계 질문에서 고를 수 있는 친구: 색칠한 결과에 따라 달라진다 */
+  S.pool = function (bundle, meNo, answers, q) {
+    var cq = bundle.questions.find(function (x) { return x.type === 'color'; }), col = (cq && answers[cq.id] && answers[cq.id].colors) || {};
+    return bundle.roster.filter(function (s) { if (s.no === meNo) return false; var c = col[s.no]; return q.from === 'nb' ? c && c !== 'b' : c === q.from; });
+  };
+
   /* 친구가 적으면 '같은 친구 최대 횟수'를 지킬 수 없으므로 자동으로 늘린다 */
   S.maxSame = function (rules, questions, rosterLen) {
     if (!rules.maxSame) return 0;
@@ -78,7 +105,30 @@
     var valid = {}; bundle.roster.forEach(function (s) { valid[s.no] = 1; });
     for (var i = 0; i < qs.length; i++) {
       var q = qs[i], a = (answers || {})[q.id] || {}, n = (i + 1) + '번: ';
-      if (q.type === 'write') {
+      var others = bundle.roster.filter(function (s) { return s.no !== meNo; });
+      if (q.type === 'color') {
+        var left = others.filter(function (s) { return !/^[bgyr]$/.test((a.colors || {})[s.no]); });
+        if (left.length) return n + '아직 색을 안 고른 친구가 ' + left.length + '명 있어요.';
+        continue;
+      }
+      if (q.type === 'guess') {
+        var sum = 0, okn = ['b', 'g', 'y', 'r'].every(function (k) { var v = Number((a.n || {})[k] || 0); sum += v; return v >= 0 && Math.floor(v) === v; });
+        if (!okn || sum !== others.length) return n + '네 색의 인원을 더해 ' + others.length + '명이 되게 해 주세요.';
+        continue;
+      }
+      if (q.type === 'rel') {
+        var pool = S.pool(bundle, meNo, answers, q).map(function (s) { return s.no; });
+        if (!pool.length) continue;
+        var need = q.from === 'r' ? 1 : Math.min(2, pool.length), most = q.from === 'r' ? pool.length : 2, sel = a.picks;
+        if (!Array.isArray(sel) || sel.length < need) return n + '친구 ' + need + '명을 골라 주세요.';
+        if (sel.length > most || sel.some(function (p, k) { return pool.indexOf(p) < 0 || sel.indexOf(p) !== k; })) return n + '친구를 다시 골라 주세요.';
+        var why = String(a.reason || '').trim();
+        if (why.length < rules.minReason) return n + '까닭을 ' + rules.minReason + '자 이상 적어 주세요.';
+        if (why.length > 300) return n + '까닭은 300자까지 쓸 수 있어요.';
+        continue;
+      }
+      if (q.type === 'write' || q.type === 'safe') {
+        if (q.lines && String(a.text || '').split('\n').filter(function (l) { return l.trim(); }).length < q.lines) return n + q.lines + '줄 이상 적어 주세요. (줄을 바꿔 쓰세요)';
         if (!String(a.text || '').trim()) return n + '답을 적어 주세요.';
         if (a.text.length > 300) return n + '300자까지 쓸 수 있어요.';
         continue;
