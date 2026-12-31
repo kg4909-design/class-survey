@@ -1,0 +1,259 @@
+/* 선생님 화면: 명단 → 문항·규칙 → 설문 열기 → 결과·발표 → 백업. 모든 자료는 이 PC 브라우저에만 저장 */
+(function (S) {
+  'use strict';
+  var h = S.h, KEY = 'sv_teacher', D, tab = 'roster', peer = null, status = 'off', root, byQ = true, fails = {}, retryT = 0;
+
+  function fresh() {
+    return { title: '우리 반 설문조사', grade: '', room: S.rand(12), sid: S.rand(6), open: false, relay: true, keys: null, roster: [], questions: S.baseQuestions(),
+      rules: { noSelf: true, maxSame: 3, perQ: 1, minReason: 10, usePin: false }, responses: {}, reveal: {} };
+  }
+  function persist() { if (!S.save(KEY, D)) alert('저장 공간이 부족해요. 백업 탭에서 파일로 저장해 주세요.'); }
+  function set(fn) { fn(); persist(); render(); }
+  function activeQs() { return D.questions.filter(function (q) { return q.on; }); }
+  function nameOf(no) { var s = D.roster.find(function (x) { return x.no === no; }); return s ? s.name : no + '번(명단에 없음)'; }
+  function count() { return Object.keys(D.responses).length; }
+
+  /* 연결 상태가 바뀔 때는 '설문 열기' 탭만 다시 그린다(다른 탭에서 쓰던 글이 지워지지 않게) */
+  function showStatus() { if (tab === 'open') render(); }
+
+  /* ── 학생 태블릿 받기 ── */
+  async function host() {
+    stopHost();
+    if (!D.open) return;
+    status = 'wait';
+    var opt = await S.peerOpt(D.relay);
+    if (!D.open || peer) return;
+    var p = peer = new window.Peer(S.peerId(D.room), opt);
+    p.on('open', function () { status = 'ready'; showStatus(); });
+    p.on('connection', function (c) { c.on('data', function (m) { handle(c, m).catch(function (e) { console.error(e); }); }); });
+    p.on('disconnected', function () { if (peer === p && !p.destroyed) { status = 'wait'; showStatus(); setTimeout(function () { if (peer === p && p.disconnected && !p.destroyed) p.reconnect(); }, 3000); } });
+    p.on('error', function (e) {
+      if (peer !== p || (e && e.type === 'peer-unavailable')) return;
+      status = e && e.type === 'unavailable-id' ? 'dup' : 'error'; showStatus();
+      clearTimeout(retryT); retryT = setTimeout(host, 5000);
+    });
+  }
+  function stopHost() { clearTimeout(retryT); var p = peer; peer = null; status = 'off'; if (p) p.destroy(); }
+
+  function verify(who) {
+    var s = D.roster.find(function (x) { return x.no === who.no; });
+    var f = fails[who.no] || (fails[who.no] = { n: 0, t: 0 });
+    if (f.n >= 6 && Date.now() - f.t < 60000) return '여러 번 틀렸어요. 1분 뒤에 다시 해 주세요.';
+    if (!s || S.norm(s.name) !== S.norm(who.name) || (D.rules.usePin && String(who.pin) !== s.pin)) {
+      f.n = Date.now() - f.t > 60000 ? 1 : f.n + 1; f.t = Date.now();
+      return '번호' + (D.rules.usePin ? ', 이름, 확인번호' : '와 이름') + '을 다시 확인해 주세요.';
+    }
+    f.n = 0; return '';
+  }
+  function bundle() {
+    return { sid: D.sid, title: D.title, rules: D.rules, questions: activeQs().map(function (q) { return { id: q.id, text: q.text, type: q.type }; }),
+      roster: D.roster.map(function (s) { return { no: s.no, name: s.name }; }), pub: D.keys.pub };
+  }
+  async function handle(c, m) {
+    if (!m || typeof m !== 'object') return;
+    var reply = function (r) { r.id = m.id; if (c.open) c.send(r); };
+    if (!D.open) return reply({ ok: false, err: '선생님이 설문을 닫았어요.' });
+    if (m.t === 'hello') return reply({ ok: true, title: D.title, usePin: D.rules.usePin, sid: D.sid });
+    if (m.t === 'join') {
+      var who = { no: parseInt(m.no, 10), name: m.name, pin: m.pin }, err = verify(who);
+      if (err) return reply({ ok: false, err: err });
+      if (D.responses[who.no]) return reply({ ok: false, err: '이 번호는 이미 제출했어요. 내가 낸 것이 아니라면 선생님께 말해 주세요.' });
+      return reply({ ok: true, bundle: bundle() });
+    }
+    if (m.t === 'submit') {
+      var body;
+      try { if (JSON.stringify(m.box).length > 100000) throw 0; body = await S.open(D.keys.priv, m.box); }
+      catch (e) { return reply({ ok: false, err: '답을 읽지 못했어요. 선생님께 알려 주세요.' }); }
+      if (body.sid !== D.sid) return reply({ ok: false, err: '지난 설문의 답이라 받을 수 없어요. 선생님께 알려 주세요.' });
+      var old = D.responses[body.no];
+      if (old && old.subId === body.subId) return reply({ ok: true });   // 받았다는 답이 끊겨서 다시 보낸 경우
+      var e2 = verify(body) || (old ? '이 번호는 이미 제출했어요. 선생님께 말해 주세요.' : '') || S.check(bundle(), body.no, body.answers);
+      if (e2) return reply({ ok: false, err: e2 });
+      D.responses[body.no] = { subId: body.subId, at: Date.now(), answers: body.answers };
+      if (!S.save(KEY, D)) { delete D.responses[body.no]; return reply({ ok: false, err: '선생님 PC의 저장 공간이 부족해요.' }); }
+      reply({ ok: true });
+      if (tab === 'open' || tab === 'result') render();
+    }
+  }
+
+  /* ── 1. 명단 ── */
+  function parseRoster(text) {
+    var out = [], seen = {}, auto = 0, bad = [];
+    text.split(/\n/).forEach(function (line) {
+      var t = line.trim(); if (!t || /^번호/.test(t)) return;
+      var m = t.match(/^(\d+)\s*(?:번|[.,\t)])?\s*(\S.*)$/);
+      var no = m ? +m[1] : auto + 1, name = (m ? m[2] : t).trim().slice(0, 20);
+      auto = Math.max(auto, no);
+      if (seen[no]) bad.push(no); seen[no] = 1;
+      out.push({ no: no, name: name, pin: String(1000 + crypto.getRandomValues(new Uint16Array(1))[0] % 9000) });
+    });
+    return { list: out.sort(function (a, b) { return a.no - b.no; }), bad: bad };
+  }
+  function vRoster() {
+    var ta = h('textarea', { rows: 10, id: 'rosterText', placeholder: '1 김하늘\n2 이바다\n(엑셀에서 번호·이름 두 칸을 복사해 붙여 넣어도 됩니다)', value: D.roster.map(function (s) { return s.no + ' ' + s.name; }).join('\n') });
+    return h('div', { class: 'card' }, h('h2', null, '우리 반 명단'),
+      h('div', { class: 'row' }, h('input', { type: 'text', class: 'grow', value: D.grade, placeholder: '예: 5학년 2반', onchange: function (e) { D.grade = e.target.value; persist(); } })),
+      h('p', { class: 'sub' }, '한 줄에 한 명씩 "번호 이름"으로 적어 주세요.'), ta,
+      h('button', { class: 'pri', onclick: function () {
+        var r = parseRoster(ta.value);
+        if (r.bad.length) return alert('번호가 겹쳐요: ' + r.bad.join(', '));
+        var lost = Object.keys(D.responses).filter(function (no) { return !r.list.some(function (s) { return s.no === +no; }); });
+        if (lost.length && !confirm('이미 제출한 ' + lost.join(', ') + '번이 새 명단에 없어요. 그래도 바꿀까요?')) return;
+        set(function () { r.list.forEach(function (s) { var o = D.roster.find(function (x) { return x.no === s.no && x.name === s.name; }); if (o) s.pin = o.pin; }); D.roster = r.list; });
+      } }, '명단 적용'),
+      h('p', { class: D.roster.length ? 'ok' : 'sub' }, D.roster.length ? '✔ ' + D.roster.length + '명이 적용되어 있어요.' : '아직 명단이 없어요.'));
+  }
+
+  /* ── 2. 문항·규칙 ── */
+  function vQuestions() {
+    var locked = count() > 0, r = D.rules;
+    var text = h('input', { type: 'text', class: 'grow', id: 'newQ', maxlength: 100, placeholder: '추가할 문항을 적어 주세요' });
+    var type = h('select', { id: 'newType', style: 'width:auto' }, h('option', { value: 'pick' }, '친구 고르기'), h('option', { value: 'write' }, '글쓰기'));
+    function num(label, key, min, max) {
+      return h('label', { class: 'row' }, h('span', { class: 'grow' }, label), h('input', { type: 'number', class: 'short', id: 'r_' + key, min: min, max: max, value: r[key], disabled: locked,
+        onchange: function (e) { set(function () { r[key] = Math.min(max, Math.max(min, parseInt(e.target.value, 10) || 0)); }); } }));
+    }
+    function flag(label, key) { return h('label', { class: 'row' }, h('input', { type: 'checkbox', id: 'r_' + key, checked: r[key], disabled: locked, onchange: function (e) { set(function () { r[key] = e.target.checked; }); } }), label); }
+    var max = S.maxSame(r, activeQs(), D.roster.length);
+    return [locked && h('p', { class: 'warn' }, '제출한 답이 있어 문항과 규칙은 바꿀 수 없어요. 바꾸려면 백업 탭에서 "새 설문 시작"을 눌러 주세요.'),
+      h('div', { class: 'card' }, h('h2', null, '설문 제목'), h('input', { type: 'text', id: 'title', value: D.title, maxlength: 40, onchange: function (e) { set(function () { D.title = e.target.value.trim() || '우리 반 설문'; }); } })),
+      h('div', { class: 'card' }, h('h2', null, '문항 (' + activeQs().length + '개 사용)'),
+        h('div', { class: 'row' }, h('button', { class: 'sm', disabled: locked, onclick: function () { set(function () { D.questions.forEach(function (q) { q.on = true; }); }); } }, '모두 넣기'),
+          h('button', { class: 'sm', disabled: locked, onclick: function () { set(function () { D.questions.forEach(function (q) { q.on = false; }); }); } }, '모두 빼기')),
+        D.questions.map(function (q, i) {
+          return h('div', { class: 'qrow' + (q.on ? '' : ' off') }, h('span', { class: 't' }, (i + 1) + '. ' + q.text + (q.type === 'write' ? ' (글쓰기)' : '')),
+            h('button', { class: 'sm' + (q.on ? ' on' : ''), disabled: locked, 'aria-pressed': q.on, onclick: function () { set(function () { q.on = !q.on; }); } }, q.on ? '넣음' : '뺌'),
+            q.id[0] === 'c' && h('button', { class: 'sm', disabled: locked, onclick: function () { set(function () { D.questions.splice(i, 1); }); } }, '삭제'));
+        }),
+        h('div', { class: 'row', style: 'margin-top:10px' }, text, type, h('button', { disabled: locked, onclick: function () {
+          if (!text.value.trim()) return;
+          set(function () { D.questions.push({ id: 'c' + S.rand(5), text: text.value.trim(), type: type.value, on: true }); });
+        } }, '문항 추가'))),
+      h('div', { class: 'card' }, h('h2', null, '선택 규칙'), flag('자기 자신은 고를 수 없음', 'noSelf'),
+        num('같은 친구를 고를 수 있는 횟수 (0 = 제한 없음)', 'maxSame', 0, 30), num('한 문항에서 고를 수 있는 인원', 'perQ', 1, 5), num('이유 최소 글자 수 (0 = 안 써도 됨)', 'minReason', 0, 50),
+        max > r.maxSame && D.roster.length > 0 && h('p', { class: 'sub' }, '친구 수에 비해 문항이 많아 실제로는 ' + max + '번까지 허용됩니다.'),
+        flag('개인 확인번호 4자리도 입력하게 하기 (대신 제출 막기)', 'usePin'))];
+  }
+
+  /* ── 3. 설문 열기 ── */
+  function link() { return location.origin + location.pathname + '#s=' + D.room + (D.relay ? '' : '.d'); }
+  function vOpen() {
+    var ready = D.roster.length > 0 && activeQs().length > 0;
+    var say = { off: ['sub', '설문이 닫혀 있어요.'], wait: ['sub', '연결 준비 중…'], ready: ['ok', '● 받는 중입니다. 이 창을 닫지 말고, PC가 절전되지 않게 해 주세요.'], dup: ['warn', '다른 탭이나 창에서 이 설문이 이미 열려 있어요. 하나만 남겨 주세요.'], error: ['warn', '연결 서버에 닿지 못했어요. 인터넷을 확인해 주세요. 다시 시도하는 중…'] }[status];
+    var qr = null;
+    if (D.open) { var q = window.qrcode(0, 'M'); q.addData(link()); q.make(); qr = h('img', { class: 'qr', alt: '학생 접속 QR', src: q.createDataURL(6, 12) }); }
+    return [h('div', { class: 'card' }, h('h2', null, '설문 받기'),
+      !ready && h('p', { class: 'warn' }, '먼저 명단을 적용하고 문항을 1개 이상 넣어 주세요.'),
+      h('button', { class: 'pri', id: 'openBtn', disabled: !ready, onclick: async function () {
+        if (!D.keys) D.keys = await S.makeKeys();
+        set(function () { D.open = !D.open; }); host(); render();
+      } }, D.open ? '설문 닫기' : '설문 열기'),
+      h('p', { class: say[0], id: 'status' }, say[1]),
+      D.open && [qr, h('div', { class: 'link', id: 'link' }, link()), h('button', { class: 'sm', onclick: function () { navigator.clipboard.writeText(link()).then(function () { alert('링크를 복사했어요.'); }); } }, '링크 복사')],
+      h('label', { class: 'row' }, h('input', { type: 'checkbox', checked: D.relay, onchange: function (e) { set(function () { D.relay = e.target.checked; }); host(); } }), '학교망이 직접 연결을 막으면 중계 서버를 거치기 (답은 저장되지 않음)')),
+      h('div', { class: 'card' }, h('h2', null, '제출 현황 ' + count() + ' / ' + D.roster.length),
+        h('div', { class: 'bar' }, h('i', { style: 'width:' + (D.roster.length ? count() / D.roster.length * 100 : 0) + '%' })),
+        h('p', { class: 'sub' }, '✔ 표시된 학생을 누르면 제출을 지워 다시 낼 수 있게 합니다.'),
+        h('div', { class: 'chips' }, D.roster.map(function (s) {
+          var done = !!D.responses[s.no];
+          return done ? h('button', { class: 'sm chip ok', onclick: function () { if (confirm(s.name + ' 학생의 제출을 지울까요? 지운 답은 되돌릴 수 없어요.')) set(function () { delete D.responses[s.no]; }); } }, '✔ ' + s.no + ' ' + s.name)
+            : h('span', { class: 'chip' }, s.no + ' ' + s.name);
+        }))),
+      D.rules.usePin && D.roster.length > 0 && h('div', { class: 'card' }, h('h2', null, '개인 확인번호'), h('button', { class: 'sm', onclick: printPins }, '쪽지 인쇄'))];
+  }
+  function printPins() {
+    var box = h('div', { id: 'present', style: 'background:#fff;color:#000' }, h('div', { class: 'noprint row' }, h('button', { onclick: function () { window.print(); } }, '인쇄'), h('button', { onclick: function () { box.remove(); document.body.classList.remove('pins'); } }, '닫기')),
+      h('div', { class: 'names' }, D.roster.map(function (s) { return h('div', { style: 'border:1px dashed #777;padding:10px;text-align:center' }, s.no + '번 ' + s.name, h('br'), h('b', null, '확인번호 ' + s.pin)); })));
+    document.body.classList.add('pins'); document.body.appendChild(box);
+  }
+
+  /* ── 4. 결과 ── */
+  function rv(qid, no) { return D.reveal[qid + '_' + no] || { a: false, n: false }; }
+  function setRv(qid, no, k, v) { var o = rv(qid, no); o[k] = v; D.reveal[qid + '_' + no] = o; }
+  function answersFor(q) { return D.roster.filter(function (s) { return D.responses[s.no] && D.responses[s.no].answers[q.id]; }).map(function (s) { return { s: s, a: D.responses[s.no].answers[q.id] }; }); }
+  function body(q, a) { return q.type === 'write' ? a.text : '→ ' + a.picks.map(nameOf).join(', ') + (a.reason ? ' : ' + a.reason : ''); }
+  function toggles(q, no) {
+    var o = rv(q.id, no);
+    return h('span', { class: 'row noprint' },
+      h('button', { class: 'sm' + (o.a ? ' on' : ''), onclick: function () { set(function () { setRv(q.id, no, 'a', !o.a); }); } }, o.a ? '답 공개' : '답 비공개'),
+      h('button', { class: 'sm' + (o.n ? ' on' : ''), onclick: function () { set(function () { setRv(q.id, no, 'n', !o.n); }); } }, o.n ? '이름 공개' : '이름 숨김'));
+  }
+  function vResult() {
+    var qs = activeQs(), got = {};
+    Object.values(D.responses).forEach(function (r) { qs.forEach(function (q) { var a = r.answers[q.id]; if (a && a.picks) a.picks.forEach(function (p) { got[p] = (got[p] || 0) + 1; }); }); });
+    var none = D.roster.filter(function (s) { return !got[s.no]; });
+    var head = h('div', { class: 'card noprint' }, h('div', { class: 'row' },
+      h('button', { class: byQ ? 'on' : '', onclick: function () { byQ = true; render(); } }, '문항별'),
+      h('button', { class: byQ ? '' : 'on', onclick: function () { byQ = false; render(); } }, '학생별'),
+      h('button', { onclick: function () { window.print(); } }, '인쇄'),
+      h('button', { class: 'pri', id: 'presentBtn', onclick: present }, '발표 화면 열기')),
+      h('p', { class: 'sub' }, '처음에는 모두 비공개입니다. 이 화면에는 쓴 사람이 모두 보이므로, 교실 화면에는 "발표 화면"만 띄워 주세요.'));
+    if (!count()) return [head, h('p', null, '아직 제출한 학생이 없어요.')];
+    var alone = none.length ? h('div', { class: 'card' }, h('h2', { class: 'warn' }, '살펴볼 학생 (아직 아무에게도 뽑히지 않음)'), h('p', null, none.map(function (s) { return s.name; }).join(', ')), h('p', { class: 'sub' }, '선생님에게만 보입니다.' + (count() < D.roster.length ? ' 아직 다 내지 않아 바뀔 수 있어요.' : ''))) : null;
+    var title = h('h1', { class: 'printonly' }, D.title + ' ' + D.grade);
+    if (byQ) return [head, title, alone, qs.map(function (q, i) {
+      var list = answersFor(q);
+      function all(k) { var on = !list.every(function (x) { return rv(q.id, x.s.no)[k]; }); set(function () { list.forEach(function (x) { setRv(q.id, x.s.no, k, on); }); }); }
+      var tally = {}; list.forEach(function (x) { (x.a.picks || []).forEach(function (p) { tally[p] = (tally[p] || 0) + 1; }); });
+      return h('div', { class: 'card' }, h('h2', null, (i + 1) + '. ' + q.text),
+        h('div', { class: 'row noprint' }, h('button', { class: 'sm', onclick: function () { all('a'); } }, '답 전체 공개/해제'), h('button', { class: 'sm', onclick: function () { all('n'); } }, '이름 전체 공개/해제')),
+        q.type === 'pick' && h('p', { class: 'sub' }, Object.keys(tally).sort(function (a, b) { return tally[b] - tally[a]; }).map(function (p) { return nameOf(+p) + ' ' + tally[p]; }).join(' · ')),
+        list.map(function (x) { return h('div', { class: 'ans' }, h('b', null, x.s.name), ' ', body(q, x.a), toggles(q, x.s.no)); }));
+    })];
+    return [head, title, alone, D.roster.map(function (s) {
+      var mine = D.responses[s.no], recv = [];
+      D.roster.forEach(function (w) { var r = D.responses[w.no]; if (r) qs.forEach(function (q) { var a = r.answers[q.id]; if (a && a.picks && a.picks.indexOf(s.no) >= 0) recv.push(h('div', { class: 'ans' }, h('span', { class: 'sub' }, q.text), h('br'), (a.reason || '(이유 없음)') + ' — ' + w.name)); }); });
+      return h('div', { class: 'card' }, h('h2', null, s.no + ' ' + s.name), h('h3', null, '친구들이 뽑아 준 것 (' + recv.length + ')'), recv.length ? recv : h('p', { class: 'sub' }, '없음'),
+        h('h3', null, '내가 쓴 답'), mine ? qs.map(function (q) { var a = mine.answers[q.id]; return a ? h('div', { class: 'ans' }, h('span', { class: 'sub' }, q.text), h('br'), body(q, a)) : null; }) : h('p', { class: 'sub' }, '미제출'));
+    })];
+  }
+
+  /* 발표 화면: 공개로 고른 답만 보여 주고, 득표수와 순위는 보여 주지 않는다 */
+  function present() {
+    var qs = activeQs().filter(function (q) { return answersFor(q).some(function (x) { return rv(q.id, x.s.no).a; }); }), i = 0;
+    if (!qs.length) return alert('먼저 공개할 답을 골라 주세요.');
+    var box = h('div', { id: 'present' });
+    function draw() {
+      var q = qs[i];
+      var list = answersFor(q).filter(function (x) { return rv(q.id, x.s.no).a; });
+      list.sort(function (a, b) { return (a.a.reason || a.a.text || '').localeCompare(b.a.reason || b.a.text || ''); });   // 번호 순서로 누가 썼는지 짐작하지 못하게
+      box.replaceChildren(h('div', { class: 'row' }, h('button', { disabled: i === 0, onclick: function () { i--; draw(); } }, '◀ 이전'), h('button', { disabled: i === qs.length - 1, onclick: function () { i++; draw(); } }, '다음 ▶'), h('button', { onclick: function () { box.remove(); } }, '닫기')),
+        h('h1', null, q.text), h('div', { class: 'cards' }, list.map(function (x) {
+          return h('div', { class: 'pc' }, q.type === 'pick' && h('b', null, x.a.picks.map(nameOf).join(', ')), h('div', null, q.type === 'write' ? x.a.text : x.a.reason), h('div', { class: 'sub' }, rv(q.id, x.s.no).n ? '— ' + x.s.name : ''));
+        })));
+    }
+    draw(); document.body.appendChild(box);
+  }
+
+  /* ── 5. 백업 ── */
+  function download() {
+    var a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(D)], { type: 'application/json' })), download: '우리반설문 백업 ' + new Date().toISOString().slice(0, 10) + '.json' });
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  function vBackup() {
+    var file = h('input', { type: 'file', id: 'restore', accept: '.json', onchange: function (e) {
+      var f = e.target.files[0]; if (!f) return;
+      f.text().then(function (t) {
+        var x = JSON.parse(t); if (!x.room || !Array.isArray(x.roster) || !Array.isArray(x.questions)) throw 0;
+        if (!confirm('지금 자료를 백업 파일 내용으로 바꿀까요?')) return;
+        stopHost(); D = x; D.open = false; persist(); render();
+      }).catch(function () { alert('백업 파일을 읽지 못했어요.'); });
+    } });
+    return [h('div', { class: 'card' }, h('h2', null, '파일로 저장하기'), h('p', { class: 'sub' }, '명단, 답, 암호 열쇠가 모두 들어 있습니다. 학생 정보이므로 선생님만 보는 곳에 두세요.'), h('button', { class: 'pri', onclick: download }, '백업 파일 저장')),
+      h('div', { class: 'card' }, h('h2', null, '불러오기'), file),
+      h('div', { class: 'card' }, h('h2', null, '새 설문 시작'), h('p', { class: 'sub' }, '명단과 문항은 남기고 제출한 답과 공개 설정을 지웁니다. 링크는 새로 바뀝니다.'),
+        h('button', { onclick: function () { if (!confirm('제출한 답 ' + count() + '건을 지웁니다. 되돌릴 수 없어요. 백업은 하셨나요?')) return; stopHost(); set(function () { D.open = false; D.responses = {}; D.reveal = {}; D.sid = S.rand(6); D.room = S.rand(12); }); } }, '답 지우고 새로 시작'))];
+  }
+
+  function render() {
+    var y = window.scrollY, tabs = [['roster', '① 명단'], ['q', '② 문항·규칙'], ['open', '③ 설문 열기'], ['result', '④ 결과·발표'], ['backup', '⑤ 백업']];
+    var view = { roster: vRoster, q: vQuestions, open: vOpen, result: vResult, backup: vBackup }[tab]();
+    var el = h('div', { class: 'wrap' }, h('div', { class: 'row noprint' }, h('img', { src: 'art/chick.svg', alt: '', style: 'width:46px' }), h('h1', { class: 'grow' }, '우리 반 설문조사'), h('a', { class: 'badge', href: 'https://www.instagram.com/bwj_class/', target: '_blank', rel: 'noopener' }, h('img', { src: 'bwj_logo.jpg', alt: '배우자교실' }))),
+      h('div', { class: 'tabs noprint' }, tabs.map(function (t) { return h('button', { class: tab === t[0] ? 'on' : '', 'data-tab': t[0], onclick: function () { tab = t[0]; render(); window.scrollTo(0, 0); } }, t[1]); })), view);
+    root.replaceChildren(el); window.scrollTo(0, y);
+  }
+  S.teacher = function (el) {
+    root = el; D = S.load(KEY) || fresh(); persist(); render(); host();
+    window.addEventListener('beforeunload', function (e) { if (D.open) { e.preventDefault(); e.returnValue = ''; } });
+  };
+})(window.SV);
