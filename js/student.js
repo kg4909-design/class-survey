@@ -74,7 +74,7 @@
     var b = draft.bundle, i = draft.step, q = b.questions[i], a = draft.answers[q.id] || (draft.answers[q.id] = q.type === 'pick' || q.type === 'rel' ? { picks: [], reason: '' } : q.type === 'color' ? { colors: {} } : q.type === 'guess' ? { n: {} } : { text: '' });
     var chooses = q.type === 'pick' || q.type === 'rel';
     var pool = q.type === 'rel' ? S.pool(b, draft.me.no, draft.answers, q) : b.roster.filter(function (s) { return !(b.rules.noSelf && s.no === draft.me.no); });
-    var limit = q.type === 'rel' ? (q.from === 'r' ? pool.length : 2) : b.rules.perQ;
+    var limit = q.type === 'rel' ? (q.from === 'r' ? pool.length : 2) : q.max || b.rules.perQ;
     if (q.type === 'rel') a.picks = a.picks.filter(function (p) { return pool.some(function (s) { return s.no === p; }); });   // 색을 바꾸면 고른 친구도 맞춘다
     var max = S.maxSame(b.rules, b.questions, b.roster.length), used = {};
     b.questions.forEach(function (o) { if (o.id !== q.id && o.type === 'pick') ((draft.answers[o.id] || {}).picks || []).forEach(function (p) { used[p] = (used[p] || 0) + 1; }); });

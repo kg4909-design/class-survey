@@ -70,7 +70,9 @@
     ['g', '초록', '자주 놀진 않지만 같이 놀자고 하면 놀 수 있는 친구', '#2f8f55'],
     ['y', '노랑', '교류가 별로 없어 잘 모르는 친구', '#d99a00'],
     ['r', '빨강', '같이 놀고 싶지 않거나 사이가 불편한 친구', '#d0432f']];
-  S.GROUPS = ['관계 색칠', '관계 질문', '칭찬', '마음 안전 (교사만 보기)', '한 달 돌아보기', '선생님이 추가한 문항'];
+  S.GROUPS = ['친구 추억 20문항', '관계 색칠', '관계 질문', '칭찬', '마음 안전 (교사만 보기)', '돌아보기', '선생님이 추가한 문항'];
+  /* 문항이 속한 묶음 번호(GROUPS의 순서) */
+  S.group = function (q) { return q.id.charAt(0) === 'b' ? 0 : q.group || 6; };
   S.PRIVATE = { color: 1, rel: 1, guess: 1, safe: 1 };   // 발표 화면에 올릴 수 없는 종류
   var MONTH = [
     [1, 'color', '친구마다 색을 하나씩 골라 주세요.'],
@@ -136,7 +138,7 @@
       }
       var p = a.picks;
       if (!Array.isArray(p) || !p.length) return n + '친구를 골라 주세요.';
-      if (p.length > rules.perQ) return n + rules.perQ + '명까지 고를 수 있어요.';
+      if (p.length > (q.max || rules.perQ)) return n + (q.max || rules.perQ) + '명까지 고를 수 있어요.';
       for (var j = 0; j < p.length; j++) {
         if (!valid[p[j]] || p.indexOf(p[j]) !== j) return n + '친구를 다시 골라 주세요.';
         if (rules.noSelf && p[j] === meNo) return n + '자기 자신은 고를 수 없어요.';

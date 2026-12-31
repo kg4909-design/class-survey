@@ -10,7 +10,7 @@
     return e;
   }
 
-  S.mapView = function (D, qs, nameOf, render) {
+  S.mapView = function (D, qs, nameOf, render, prev) {
     var cq = qs.find(function (q) { return q.type === 'color'; });
     if (!cq) return h('div', { class: 'card' }, h('p', null, '문항·규칙에서 "관계 색칠"을 넣으면 관계도가 만들어집니다.'));
     var col = {};
@@ -66,7 +66,7 @@
         });
       });
       var gq = qs.find(function (q) { return q.type === 'guess'; }), guess = gq && mine && mine.answers[gq.id];
-      var prev = D.history.length ? D.history[D.history.length - 1] : null, changes = [];
+      var changes = [];
       if (prev) R.forEach(function (s) {
         if (s.no === sel) return;
         [[sel, s.no, me.name + ' → ' + s.name], [s.no, sel, s.name + ' → ' + me.name]].forEach(function (x) {

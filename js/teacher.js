@@ -8,10 +8,41 @@
   function freshSet(mode) {
     var m = mode === 'month';
     return { title: m ? '우리 반 설문조사 (월말)' : '우리 반 설문조사', room: S.rand(12), sid: S.rand(6), open: false, questions: m ? S.monthQuestions() : S.baseQuestions(),
-      rules: { noSelf: true, maxSame: 3, perQ: m ? 3 : 1, minReason: 10, usePin: false }, responses: {}, reveal: {}, history: [] };
+      rules: { noSelf: true, maxSame: 3, perQ: 1, praisePer: 3, minReason: 10, usePin: false }, responses: {}, reveal: {}, history: [] };
   }
   function fresh() { return Object.assign({ mode: 'year', other: {}, grade: '', relay: true, keys: null, roster: [] }, freshSet('year')); }
-  function migrate(x) { x.mode = x.mode || 'year'; x.other = x.other || {}; x.history = x.history || []; return x; }
+  /* 예전 저장 자료: 월말은 perQ가 칭찬 인원이었으므로 praisePer로 옮긴다 */
+  function migRules(r, month) { if (r && r.praisePer == null) { r.praisePer = month ? r.perQ : 3; if (month) r.perQ = 1; } }
+  function migrate(x) {
+    x.mode = x.mode || 'year'; x.other = x.other || {}; x.history = x.history || [];
+    migRules(x.rules, x.mode === 'month'); if (x.other.month) migRules(x.other.month.rules, true); if (x.other.year) migRules(x.other.year.rules, false);
+    return x;
+  }
+  /* 학년말에 월말 묶음을 넣으면 "이번 달"을 "올해"로 바꿔 보여 준다 */
+  function label(q) { return D.mode === 'year' && q.id.charAt(0) === 'm' ? q.text.replace(/이번 달에/g, '올해').replace(/이번 달/g, '올해').replace(/다음 달/g, '새 학년') : q.text; }
+  function order() { return D.mode === 'month' ? [1, 2, 3, 4, 5, 0, 6] : [0, 1, 2, 3, 4, 5, 6]; }
+  function blockQs(g) { return (g === 0 ? S.baseQuestions() : S.monthQuestions().filter(function (q) { return q.group === g; })); }
+  function addBlock(g) {
+    var need = g === 2 ? [1, 2] : [g];   // 관계 질문은 색칠이 있어야 한다
+    need.forEach(function (k) {
+      var have = D.questions.filter(function (q) { return S.group(q) === k; });
+      if (have.length) have.forEach(function (q) { q.on = true; }); else D.questions = D.questions.concat(blockQs(k));
+    });
+    var o = order();   // 색칠이 관계 질문보다 앞에 오도록 묶음 순서로 정렬
+    D.questions.sort(function (a, b) { return o.indexOf(S.group(a)) - o.indexOf(S.group(b)); });
+  }
+  function hasColor() { return usedQs().some(function (q) { return q.type === 'color'; }); }
+  /* 지난 색칠: 학년말에서는 마지막 월말 색칠과 비교한다 */
+  function prevColors() {
+    var m = D.mode === 'year' && D.other.month;
+    if (m) {
+      var cq = m.questions.find(function (q) { return q.type === 'color'; }), colors = {}, at = 0;
+      if (cq) Object.keys(m.responses).forEach(function (no) { var a = m.responses[no].answers[cq.id]; if (a) { colors[no] = a.colors; at = Math.max(at, m.responses[no].at); } });
+      if (at) return { at: at, colors: colors };
+      if (m.history && m.history.length) return m.history[m.history.length - 1];
+    }
+    return D.history.length ? D.history[D.history.length - 1] : null;
+  }
   function switchMode(m) {
     if (m !== D.mode) {
       if (D.open && !confirm('지금 열려 있는 설문이 닫혀요. 바꿀까요?')) return;
@@ -25,7 +56,7 @@
   /* 색칠 문항을 빼면 색을 바탕으로 한 질문도 함께 빠진다 */
   function usedQs() {
     var on = D.questions.filter(function (q) { return q.on; }), color = on.some(function (q) { return q.type === 'color'; });
-    return on.filter(function (q) { return color || (q.type !== 'rel' && q.type !== 'guess'); });
+    return on.filter(function (q) { return color || (q.type !== 'rel' && q.type !== 'guess'); }).map(function (q) { return Object.assign({}, q, { text: label(q) }); });
   }
   function persist() { if (!S.save(KEY, D)) alert('저장 공간이 부족해요. 백업 탭에서 파일로 저장해 주세요.'); }
   function set(fn) { fn(); persist(); render(); }
@@ -66,7 +97,8 @@
     f.n = 0; return '';
   }
   function bundle() {
-    return { sid: D.sid, title: D.title, rules: D.rules, questions: activeQs().map(function (q) { return { id: q.id, text: q.text, type: q.type, from: q.from, lines: q.lines, none: D.mode === 'month' && (q.type === 'pick' || q.type === 'rel') }; }),
+    return { sid: D.sid, title: D.title, rules: D.rules, questions: activeQs().map(function (q) { return { id: q.id, text: q.text, type: q.type, from: q.from, lines: q.lines, max: S.group(q) === 3 ? D.rules.praisePer : D.rules.perQ,
+        none: q.type === 'rel' || (q.type === 'pick' && (S.group(q) === 3 || (D.mode === 'month' && S.group(q) === 6))) }; }),
       roster: D.roster.map(function (s) { return { no: s.no, name: s.name }; }), pub: D.keys.pub };
   }
   async function handle(c, m) {
@@ -135,30 +167,35 @@
     }
     function flag(label, key) { return h('label', { class: 'row' }, h('input', { type: 'checkbox', id: 'r_' + key, checked: r[key], disabled: locked, onchange: function (e) { set(function () { r[key] = e.target.checked; }); } }), label); }
     var max = S.maxSame(r, activeQs(), D.roster.length);
+    var missing = order().filter(function (g) { return g < 6 && !D.questions.some(function (q) { return S.group(q) === g; }); });
     function row(q) {
       var i = D.questions.indexOf(q);
-      return h('div', { class: 'qrow' + (q.on ? '' : ' off') }, h('span', { class: 't' }, (i + 1) + '. ' + q.text + (q.type === 'write' && D.mode === 'year' ? ' (글쓰기)' : '')),
+      return h('div', { class: 'qrow' + (q.on ? '' : ' off') }, h('span', { class: 't' }, (i + 1) + '. ' + label(q) + (q.type === 'write' && D.mode === 'year' ? ' (글쓰기)' : '')),
         h('button', { class: 'sm' + (q.on ? ' on' : ''), disabled: locked, 'aria-pressed': q.on, onclick: function () { set(function () { q.on = !q.on; }); } }, q.on ? '넣음' : '뺌'),
         q.id[0] === 'c' && h('button', { class: 'sm', disabled: locked, onclick: function () { set(function () { D.questions.splice(i, 1); }); } }, '삭제'));
     }
     return [locked && h('p', { class: 'warn' }, '제출한 답이 있어 문항과 규칙은 바꿀 수 없어요. 바꾸려면 백업 탭에서 "새 설문 시작"을 눌러 주세요.'),
       h('div', { class: 'card' }, h('h2', null, '설문 제목'), h('input', { type: 'text', id: 'title', value: D.title, maxlength: 40, onchange: function (e) { set(function () { D.title = e.target.value.trim() || '우리 반 설문'; }); } })),
+      missing.length > 0 && h('div', { class: 'card', id: 'addBlocks' }, h('h2', null, '묶음 더하기'), h('p', { class: 'sub' }, '누르면 아래 문항에 더해집니다. 뺄 때는 "묶음 빼기"를 누르세요.'),
+        h('div', { class: 'row' }, missing.map(function (g) { return h('button', { 'data-add': g, disabled: locked, onclick: function () { set(function () { addBlock(g); }); } }, '+ ' + S.GROUPS[g]); }))),
       h('div', { class: 'card' }, h('h2', null, '문항 (' + activeQs().length + '개 사용)'),
+        activeQs().length > 30 && h('p', { class: 'warn' }, '문항이 ' + activeQs().length + '개라 학생이 지칠 수 있어요. 묶음을 빼거나 두 번에 나눠 해 주세요.'),
+        hasColor() && h('p', { class: 'sub' }, '관계 색칠이 들어 있어요. 학생들이 서로의 화면을 보지 않게 자리를 띄워 주세요.'),
         h('div', { class: 'row' }, h('button', { class: 'sm', disabled: locked, onclick: function () { set(function () { D.questions.forEach(function (q) { q.on = true; }); }); } }, '모두 넣기'),
           h('button', { class: 'sm', disabled: locked, onclick: function () { set(function () { D.questions.forEach(function (q) { q.on = false; }); }); } }, '모두 빼기')),
-        D.mode === 'month' ? S.GROUPS.map(function (g, gi) {
-          var list = D.questions.filter(function (q) { return (q.group || 6) === gi + 1; });
+        order().map(function (g) {
+          var list = D.questions.filter(function (q) { return S.group(q) === g; });
           if (!list.length) return null;
           var all = list.every(function (q) { return q.on; });
-          return [h('div', { class: 'row grp' }, h('h3', { class: 'grow' }, g), h('button', { class: 'sm', disabled: locked, onclick: function () { set(function () { list.forEach(function (q) { q.on = !all; }); }); } }, all ? '묶음 빼기' : '묶음 넣기')), list.map(row)];
-        }) : D.questions.map(row),
-        D.mode === 'month' && !D.questions.some(function (q) { return q.on && q.type === 'color'; }) && h('p', { class: 'warn' }, '관계 색칠을 빼면 관계 질문과 관계도도 함께 빠집니다.'),
+          return [h('div', { class: 'row grp', 'data-g': g }, h('h3', { class: 'grow' }, S.GROUPS[g]), h('button', { class: 'sm', disabled: locked, onclick: function () { set(function () { if (all) list.forEach(function (q) { q.on = false; }); else if (g === 6) list.forEach(function (q) { q.on = true; }); else addBlock(g); }); } }, all ? '묶음 빼기' : '묶음 넣기')), list.map(row)];
+        }),
+        !hasColor() && D.questions.some(function (q) { return q.on && (q.type === 'rel' || q.type === 'guess'); }) && h('p', { class: 'warn' }, '관계 색칠을 빼면 관계 질문과 관계도도 함께 빠집니다.'),
         h('div', { class: 'row', style: 'margin-top:10px' }, text, type, h('button', { disabled: locked, onclick: function () {
           if (!text.value.trim()) return;
           set(function () { D.questions.push({ id: 'c' + S.rand(5), text: text.value.trim(), type: type.value, on: true }); });
         } }, '문항 추가'))),
       h('div', { class: 'card' }, h('h2', null, '선택 규칙'), flag('자기 자신은 고를 수 없음', 'noSelf'),
-        num('같은 친구를 고를 수 있는 횟수 (0 = 제한 없음)', 'maxSame', 0, 30), num(D.mode === 'month' ? '칭찬 문항에서 고를 수 있는 인원' : '한 문항에서 고를 수 있는 인원', 'perQ', 1, 5), num('이유 최소 글자 수 (0 = 안 써도 됨)', 'minReason', 0, 50),
+        num('같은 친구를 고를 수 있는 횟수 (0 = 제한 없음)', 'maxSame', 0, 30), num('한 문항에서 고를 수 있는 인원', 'perQ', 1, 5), D.questions.some(function (q) { return S.group(q) === 3; }) && num('칭찬 문항에서 고를 수 있는 인원', 'praisePer', 1, 5), num('이유 최소 글자 수 (0 = 안 써도 됨)', 'minReason', 0, 50),
         max > r.maxSame && D.roster.length > 0 && h('p', { class: 'sub' }, '친구 수에 비해 문항이 많아 실제로는 ' + max + '번까지 허용됩니다.'),
         flag('개인 확인번호 4자리도 입력하게 하기 (대신 제출 막기)', 'usePin'))];
   }
@@ -288,9 +325,9 @@
   }
 
   function render() {
-    var y = window.scrollY, tabs = [['roster', '① 명단'], ['q', '② 문항·규칙'], ['open', '③ 설문 열기'], ['result', '④ 결과·발표']].concat(D.mode === 'month' ? [['map', '⑤ 관계도'], ['backup', '⑥ 백업']] : [['backup', '⑤ 백업']]);
-    if (tab === 'map' && D.mode !== 'month') tab = 'result';
-    var view = { roster: vRoster, q: vQuestions, open: vOpen, result: vResult, backup: vBackup, map: function () { return S.mapView(D, activeQs(), nameOf, render); } }[tab]();
+    var y = window.scrollY, tabs = [['roster', '① 명단'], ['q', '② 문항·규칙'], ['open', '③ 설문 열기'], ['result', '④ 결과·발표']].concat(hasColor() ? [['map', '⑤ 관계도'], ['backup', '⑥ 백업']] : [['backup', '⑤ 백업']]);
+    if (tab === 'map' && !hasColor()) tab = 'result';
+    var view = { roster: vRoster, q: vQuestions, open: vOpen, result: vResult, backup: vBackup, map: function () { return S.mapView(D, activeQs(), nameOf, render, prevColors()); } }[tab]();
     var el = h('div', { class: 'wrap' }, h('div', { class: 'row noprint' }, h('img', { src: 'art/chick.svg', alt: '', style: 'width:46px' }), h('h1', { class: 'grow' }, '우리 반 설문조사'), h('a', { class: 'badge', href: 'https://www.instagram.com/bwj_class/', target: '_blank', rel: 'noopener' }, h('img', { src: 'bwj_logo.jpg', alt: '배우자교실' }))),
       h('div', { class: 'modes noprint' }, [['month', '월말 설문조사', '관계도 · 칭찬 · 마음 안전'], ['year', '학년말 설문조사', '친구 추억 20문항']].map(function (m) {
         return h('button', { class: D.mode === m[0] ? 'on' : '', id: 'mode_' + m[0], 'aria-pressed': D.mode === m[0], onclick: function () { switchMode(m[0]); } }, h('b', null, m[1]), h('small', null, m[2]));
