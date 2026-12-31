@@ -66,7 +66,7 @@
     f.n = 0; return '';
   }
   function bundle() {
-    return { sid: D.sid, title: D.title, rules: D.rules, questions: activeQs().map(function (q) { return { id: q.id, text: q.text, type: q.type, from: q.from, lines: q.lines }; }),
+    return { sid: D.sid, title: D.title, rules: D.rules, questions: activeQs().map(function (q) { return { id: q.id, text: q.text, type: q.type, from: q.from, lines: q.lines, none: D.mode === 'month' && (q.type === 'pick' || q.type === 'rel') }; }),
       roster: D.roster.map(function (s) { return { no: s.no, name: s.name }; }), pub: D.keys.pub };
   }
   async function handle(c, m) {
@@ -248,12 +248,12 @@
 
   /* 발표 화면: 공개로 고른 답만 보여 주고, 득표수와 순위는 보여 주지 않는다 */
   function present() {
-    var qs = activeQs().filter(function (q) { return !S.PRIVATE[q.type] && answersFor(q).some(function (x) { return rv(q.id, x.s.no).a; }); }), i = 0;
+    var qs = activeQs().filter(function (q) { return !S.PRIVATE[q.type] && answersFor(q).some(function (x) { return rv(q.id, x.s.no).a && !x.a.none; }); }), i = 0;
     if (!qs.length) return alert('먼저 공개할 답을 골라 주세요.');
     var box = h('div', { id: 'present' });
     function draw() {
       var q = qs[i];
-      var list = answersFor(q).filter(function (x) { return rv(q.id, x.s.no).a; });
+      var list = answersFor(q).filter(function (x) { return rv(q.id, x.s.no).a && !x.a.none; });
       list.sort(function (a, b) { return (a.a.reason || a.a.text || '').localeCompare(b.a.reason || b.a.text || ''); });   // 번호 순서로 누가 썼는지 짐작하지 못하게
       box.replaceChildren(h('div', { class: 'row' }, h('button', { disabled: i === 0, onclick: function () { i--; draw(); } }, '◀ 이전'), h('button', { disabled: i === qs.length - 1, onclick: function () { i++; draw(); } }, '다음 ▶'), h('button', { onclick: function () { box.remove(); } }, '닫기')),
         h('h1', null, q.text), h('div', { class: 'cards' }, list.map(function (x) {

@@ -116,6 +116,7 @@
         if (!okn || sum !== others.length) return n + '네 색의 인원을 더해 ' + others.length + '명이 되게 해 주세요.';
         continue;
       }
+      if (q.none && a.none && !(a.picks || []).length) continue;   // '해당하는 친구 없음'
       if (q.type === 'rel') {
         var pool = S.pool(bundle, meNo, answers, q).map(function (s) { return s.no; });
         if (!pool.length) continue;
