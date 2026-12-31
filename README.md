@@ -1,7 +1,7 @@
 # 우리 반 설문조사 (배우자교실)
 
 ## 설문 열러 가기
-https://kg4909-design.github.io/class-survey/  (GitHub Pages를 켠 뒤부터 열립니다)
+https://kg4909-design.github.io/class-survey/
 
 ## 쓰는 순서
 1. 선생님 PC에서 위 주소를 열고 명단을 붙여 넣은 뒤 "명단 적용"
